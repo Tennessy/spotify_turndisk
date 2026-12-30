@@ -1,0 +1,82 @@
+menu "Spotify Tourne-Disque Configuration"
+
+    menu "Spotify OAuth Defaults"
+        config SPOTIFY_DEFAULT_CLIENT_ID
+            string "Default Spotify Client ID"
+            default ""
+            help
+                Optional default Spotify App Client ID (can also be set or changed via the web portal).
+
+        config SPOTIFY_DEFAULT_REDIRECT_URI
+            string "Default Spotify Redirect URI (GitHub Pages)"
+            default "https://YOUR_GITHUB_USER.github.io/spotify_tourne_disque/callback.html"
+            help
+                HTTPS GitHub Pages URL pointing to docs/callback.html, registered in Spotify Developer Dashboard.
+
+        config SPOTIFY_POLL_INTERVAL_MS
+            int "Spotify playback polling interval (ms)"
+            default 2000
+            range 1000 10000
+            help
+                How often to query Spotify /v1/me/player for track and playback state updates.
+    endmenu
+
+    menu "Hardware Pinout (Waveshare ESP32-S3-Touch-AMOLED-1.43)"
+        config BOARD_LCD_H_RES
+            int "LCD Horizontal Resolution"
+            default 466
+
+        config BOARD_LCD_V_RES
+            int "LCD Vertical Resolution"
+            default 466
+
+        config BOARD_LCD_QSPI_SCLK
+            int "LCD QSPI SCLK GPIO"
+            default 10
+
+        config BOARD_LCD_QSPI_D0
+            int "LCD QSPI D0 GPIO"
+            default 11
+
+        config BOARD_LCD_QSPI_D1
+            int "LCD QSPI D1 GPIO"
+            default 12
+
+        config BOARD_LCD_QSPI_D2
+            int "LCD QSPI D2 GPIO"
+            default 13
+
+        config BOARD_LCD_QSPI_D3
+            int "LCD QSPI D3 GPIO"
+            default 14
+
+        config BOARD_LCD_CS
+            int "LCD CS GPIO"
+            default 9
+
+        config BOARD_LCD_RST
+            int "LCD RST GPIO"
+            default 21
+
+        config BOARD_LCD_EN
+            int "LCD Power Enable GPIO (-1 if unused)"
+            default 42
+
+        config BOARD_TOUCH_I2C_SDA
+            int "Touch I2C SDA GPIO"
+            default 47
+
+        config BOARD_TOUCH_I2C_SCL
+            int "Touch I2C SCL GPIO"
+            default 48
+
+        config BOARD_TOUCH_RST
+            int "Touch RST GPIO (-1 if unused)"
+            default -1
+
+        config BOARD_TOUCH_INT
+            int "Touch INT GPIO (-1 if unused)"
+            default -1
+    endmenu
+
+endmenu

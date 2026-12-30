@@ -1,0 +1,26 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "app_config.c"
+        "dns_captive.c"
+        "wifi_manager.c"
+        "web_portal.c"
+        "spotify_client.c"
+        "display_driver.c"
+        "ui_manager.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        nvs_flash
+        esp_wifi
+        esp_netif
+        esp_event
+        esp_http_server
+        esp_http_client
+        esp_timer
+        esp_lcd
+        driver
+        mbedtls
+        json
+        esp-tls
+)

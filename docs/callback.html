@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spotify Tourne-Disque — Connexion</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #121212;
+      color: #ffffff;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: #1e1e1e;
+      border-radius: 20px;
+      padding: 32px 24px;
+      max-width: 420px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .disc {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      margin: 0 auto 20px;
+      background: radial-gradient(circle, #1db954 0 14px, #121212 14px 18px, #2a2a2a 18px 100%);
+      animation: spin 3s linear infinite;
+    }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    h1 { font-size: 1.35rem; margin-bottom: 10px; }
+    p { color: #b3b3b3; font-size: 0.95rem; line-height: 1.5; margin-bottom: 20px; }
+    .btn {
+      display: inline-block;
+      background: #1db954;
+      color: #000;
+      font-weight: 700;
+      text-decoration: none;
+      padding: 14px 28px;
+      border-radius: 999px;
+      font-size: 0.95rem;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover { background: #1ed760; transform: scale(1.02); }
+    .error { color: #ff6b6b; }
+    .hidden { display: none; }
+    .ip-badge {
+      display: inline-block;
+      font-family: monospace;
+      background: #2c2c2c;
+      color: #1db954;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      margin-bottom: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="disc" id="disc"></div>
+    <h1 id="title">Redirection vers le tourne-disque...</h1>
+    <div class="ip-badge hidden" id="ipBadge"></div>
+    <p id="message">Transmission de l'autorisation Spotify à votre ESP32 sur le réseau local.</p>
+    <a class="btn hidden" id="fallbackBtn" href="#">Finaliser la connexion</a>
+  </div>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("code");
+      const state = params.get("state");
+      const error = params.get("error");
+
+      const titleEl = document.getElementById("title");
+      const msgEl = document.getElementById("message");
+      const btnEl = document.getElementById("fallbackBtn");
+      const ipBadgeEl = document.getElementById("ipBadge");
+      const discEl = document.getElementById("disc");
+
+      function showError(msg) {
+        discEl.style.animationPlayState = "paused";
+        titleEl.textContent = "Erreur de connexion";
+        titleEl.classList.add("error");
+        msgEl.textContent = msg;
+      }
+
+      if (error) {
+        showError("Spotify a refusé l'autorisation : " + error);
+        return;
+      }
+
+      if (!code || !state) {
+        showError("Paramètres OAuth manquants. Veuillez rescanner le QR code affiché sur le tourne-disque.");
+        return;
+      }
+
+      // Format attendu du state : "<ip_locale>_<nonce_hex>" (ex: "192.168.1.42_a1b2c3d4")
+      const sepIdx = state.indexOf("_");
+      if (sepIdx <= 0) {
+        showError("Paramètre state invalide.");
+        return;
+      }
+
+      const espIp = state.substring(0, sepIdx);
+      const ipv4Regex = /^(\d{1,3}\.){3}\d{1,3}$/;
+      if (!ipv4Regex.test(espIp)) {
+        showError("Adresse IP locale invalide dans le paramètre state.");
+        return;
+      }
+
+      const targetUrl =
+        "http://" + espIp + "/callback?code=" + encodeURIComponent(code) +
+        "&state=" + encodeURIComponent(state);
+
+      ipBadgeEl.textContent = espIp;
+      ipBadgeEl.classList.remove("hidden");
+      btnEl.href = targetUrl;
+      btnEl.classList.remove("hidden");
+
+      // Redirection automatique vers l'ESP32 sur le réseau local
+      setTimeout(function () {
+        window.location.replace(targetUrl);
+      }, 300);
+    })();
+  </script>
+</body>
+</html>
