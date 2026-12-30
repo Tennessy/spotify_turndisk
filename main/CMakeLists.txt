@@ -21,6 +21,5 @@ idf_component_register(
         esp_lcd
         driver
         mbedtls
-        json
         esp-tls
 )
