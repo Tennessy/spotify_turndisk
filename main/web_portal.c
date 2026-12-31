@@ -90,29 +90,48 @@ static bool extract_form_field(const char *body, const char *key, char *out, siz
 // HTML Pages
 // ============================================================================
 
+static void send_html_escaped(httpd_req_t *req, const char *str)
+{
+    if (!str) {
+        return;
+    }
+    const char *p = str;
+    while (*p) {
+        switch (*p) {
+        case '&':  httpd_resp_sendstr_chunk(req, "&amp;");  break;
+        case '<':  httpd_resp_sendstr_chunk(req, "&lt;");   break;
+        case '>':  httpd_resp_sendstr_chunk(req, "&gt;");   break;
+        case '"':  httpd_resp_sendstr_chunk(req, "&quot;"); break;
+        case '\'': httpd_resp_sendstr_chunk(req, "&#39;");  break;
+        default:   httpd_resp_send_chunk(req, p, 1);        break;
+        }
+        p++;
+    }
+}
+
 static const char *HTML_HEAD =
     "<!DOCTYPE html><html lang='fr'><head><meta charset='UTF-8'>"
     "<meta name='viewport' content='width=device-width,initial-scale=1'>"
     "<title>Spotify Tourne-Disque</title>"
     "<style>"
     "*{box-sizing:border-box;margin:0;padding:0}"
+    "html,body{background:#121212;color:#fff;overflow-y:auto;-webkit-overflow-scrolling:touch}"
     "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
-    "background:#121212;color:#fff;min-height:100vh;display:flex;align-items:center;"
-    "justify-content:center;padding:20px}"
-    ".card{background:#1e1e1e;border-radius:20px;padding:28px 22px;max-width:440px;width:100%;"
-    "box-shadow:0 12px 32px rgba(0,0,0,.45)}"
-    "h1{font-size:1.35rem;margin-bottom:8px;text-align:center}"
-    "p.sub{color:#b3b3b3;font-size:.9rem;text-align:center;margin-bottom:20px}"
-    "label{display:block;font-size:.82rem;color:#b3b3b3;margin:12px 0 6px}"
-    "input,select{width:100%;padding:12px 14px;border-radius:10px;border:1px solid #333;"
+    "padding:16px 14px 48px}"
+    ".card{background:#1e1e1e;border-radius:18px;padding:22px 18px;max-width:440px;width:100%;"
+    "margin:0 auto;box-shadow:0 10px 28px rgba(0,0,0,.45)}"
+    "h1{font-size:1.25rem;margin-bottom:6px;text-align:center}"
+    "p.sub{color:#b3b3b3;font-size:.86rem;text-align:center;margin-bottom:14px}"
+    "label{display:block;font-size:.8rem;color:#b3b3b3;margin:10px 0 5px}"
+    "input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #333;"
     "background:#2a2a2a;color:#fff;font-size:.95rem}"
-    "button,.btn{display:block;width:100%;margin-top:18px;padding:13px;border:none;"
+    "button,.btn{display:block;width:100%;margin-top:16px;padding:13px;border:none;"
     "border-radius:999px;background:#1db954;color:#000;font-weight:700;font-size:.95rem;"
     "cursor:pointer;text-align:center;text-decoration:none}"
-    "button.sec{background:#333;color:#fff;margin-top:10px}"
-    ".sep{border-top:1px solid #333;margin:20px 0}"
-    ".ok{color:#1db954;text-align:center;font-size:1.1rem;margin:12px 0}"
-    ".err{color:#ff6b6b;text-align:center;font-size:.95rem;margin:12px 0}"
+    "button.sec,.btn.sec{background:#333;color:#fff;margin-top:10px;padding:10px;font-size:.86rem}"
+    ".sep{border-top:1px solid #333;margin:16px 0}"
+    ".ok{color:#1db954;text-align:center;font-size:1.05rem;margin:12px 0}"
+    ".err{color:#ff6b6b;text-align:center;font-size:.92rem;margin:12px 0}"
     "</style></head><body><div class='card'>";
 
 static const char *HTML_FOOT = "</div></body></html>";
@@ -130,38 +149,62 @@ static esp_err_t handle_root(httpd_req_t *req)
     httpd_resp_sendstr_chunk(req, HTML_HEAD);
 
     if (wifi_manager_is_ap_mode()) {
+        // Optional ?rescan=1 triggers a fresh scan
+        size_t qlen = httpd_req_get_url_query_len(req);
+        if (qlen > 0 && qlen < 64) {
+            char qbuf[64];
+            if (httpd_req_get_url_query_str(req, qbuf, sizeof(qbuf)) == ESP_OK &&
+                strstr(qbuf, "rescan=1")) {
+                wifi_manager_refresh_scan_cache();
+            }
+        }
+
+        const wifi_ap_record_t *aps = NULL;
+        uint16_t ap_count = 0;
+        wifi_manager_get_cached_scan(&aps, &ap_count);
+
         httpd_resp_sendstr_chunk(req,
             "<h1>Configuration Wi-Fi</h1>"
             "<p class='sub'>Connectez votre tourne-disque à votre réseau Wi-Fi.</p>"
             "<form method='POST' action='/api/wifi'>"
-            "<label>Réseau Wi-Fi</label>"
-            "<select id='ssidSel' onchange=\"document.getElementById('ssid').value=this.value\">"
-            "<option value=''>Recherche des réseaux...</option></select>"
+            "<label>Réseau Wi-Fi détecté</label>"
+            "<select id='ssidSel' onchange=\"if(this.value)document.getElementById('ssid').value=this.value\">"
+            "<option value=''>-- Choisir un réseau (");
+        char cnt_buf[16];
+        snprintf(cnt_buf, sizeof(cnt_buf), "%u", ap_count);
+        httpd_resp_sendstr_chunk(req, cnt_buf);
+        httpd_resp_sendstr_chunk(req, ") --</option>");
+
+        for (uint16_t i = 0; i < ap_count; i++) {
+            httpd_resp_sendstr_chunk(req, "<option value='");
+            send_html_escaped(req, (const char *)aps[i].ssid);
+            httpd_resp_sendstr_chunk(req, "'>");
+            send_html_escaped(req, (const char *)aps[i].ssid);
+            char rssi_buf[24];
+            snprintf(rssi_buf, sizeof(rssi_buf), " (%d dBm)</option>", aps[i].rssi);
+            httpd_resp_sendstr_chunk(req, rssi_buf);
+        }
+
+        httpd_resp_sendstr_chunk(req,
+            "</select>"
             "<label>Nom du réseau (SSID)</label>"
             "<input id='ssid' name='ssid' required placeholder='MonWiFi'>"
             "<label>Mot de passe Wi-Fi</label>"
             "<input name='pass' type='password' placeholder='Mot de passe'>"
             "<div class='sep'></div>"
-            "<label>Spotify Client ID (optionnel si déjà configuré)</label>"
+            "<label>Spotify Client ID</label>"
             "<input name='cid' value='");
-        httpd_resp_sendstr_chunk(req, cfg.spotify_client_id);
+        send_html_escaped(req, cfg.spotify_client_id);
         httpd_resp_sendstr_chunk(req,
             "' placeholder='32 caractères du Spotify Dashboard'>"
             "<label>Redirect URI (GitHub Pages)</label>"
             "<input name='uri' value='");
-        httpd_resp_sendstr_chunk(req, cfg.spotify_redirect_uri);
+        send_html_escaped(req, cfg.spotify_redirect_uri);
         httpd_resp_sendstr_chunk(req,
             "' placeholder='https://user.github.io/repo/callback.html'>"
             "<button type='submit'>Enregistrer et connecter</button>"
             "</form>"
-            "<script>"
-            "fetch('/api/scan').then(r=>r.json()).then(list=>{"
-            "const s=document.getElementById('ssidSel');"
-            "s.innerHTML='<option value=\"\">-- Choisir un réseau --</option>';"
-            "list.forEach(n=>{const o=document.createElement('option');"
-            "o.value=n.ssid;o.textContent=n.ssid+' ('+n.rssi+' dBm)';s.appendChild(o);});"
-            "}).catch(()=>{});"
-            "</script>");
+            "<a class='btn sec' href='/?rescan=1'>Actualiser les réseaux Wi-Fi</a>");
     } else {
         httpd_resp_sendstr_chunk(req,
             "<h1>Spotify Tourne-Disque</h1>"
@@ -171,13 +214,15 @@ static esp_err_t handle_root(httpd_req_t *req)
             "<form method='POST' action='/api/spotify-config'>"
             "<label>Spotify Client ID</label>"
             "<input name='cid' required value='");
-        httpd_resp_sendstr_chunk(req, cfg.spotify_client_id);
+        send_html_escaped(req, cfg.spotify_client_id);
         httpd_resp_sendstr_chunk(req,
-            "'><label>Redirect URI (GitHub Pages)</label>"
+            "' placeholder='32 caractères du Spotify Dashboard'>"
+            "<label>Redirect URI (GitHub Pages)</label>"
             "<input name='uri' required value='");
-        httpd_resp_sendstr_chunk(req, cfg.spotify_redirect_uri);
+        send_html_escaped(req, cfg.spotify_redirect_uri);
         httpd_resp_sendstr_chunk(req,
-            "'><button type='submit' class='sec'>Mettre à jour la config Spotify</button></form>");
+            "' placeholder='https://user.github.io/repo/callback.html'>"
+            "<button type='submit'>Mettre à jour la config Spotify</button></form>");
     }
 
     httpd_resp_sendstr_chunk(req, HTML_FOOT);
@@ -187,18 +232,18 @@ static esp_err_t handle_root(httpd_req_t *req)
 
 static esp_err_t handle_scan(httpd_req_t *req)
 {
-    wifi_ap_record_t records[16];
-    uint16_t count = 16;
-    wifi_manager_scan(records, &count);
+    const wifi_ap_record_t *aps = NULL;
+    uint16_t count = 0;
+    wifi_manager_get_cached_scan(&aps, &count);
 
     cJSON *arr = cJSON_CreateArray();
     for (int i = 0; i < count; i++) {
-        if (records[i].ssid[0] == '\0') {
+        if (aps[i].ssid[0] == '\0') {
             continue;
         }
         cJSON *obj = cJSON_CreateObject();
-        cJSON_AddStringToObject(obj, "ssid", (const char *)records[i].ssid);
-        cJSON_AddNumberToObject(obj, "rssi", records[i].rssi);
+        cJSON_AddStringToObject(obj, "ssid", (const char *)aps[i].ssid);
+        cJSON_AddNumberToObject(obj, "rssi", aps[i].rssi);
         cJSON_AddItemToArray(arr, obj);
     }
 

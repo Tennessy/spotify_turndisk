@@ -19,6 +19,8 @@ esp_err_t wifi_manager_init(wifi_mgr_cb_t cb);
 esp_err_t wifi_manager_start_sta(const char *ssid, const char *password);
 esp_err_t wifi_manager_start_ap(void);
 esp_err_t wifi_manager_scan(wifi_ap_record_t *out_records, uint16_t *inout_count);
+esp_err_t wifi_manager_refresh_scan_cache(void);
+void wifi_manager_get_cached_scan(const wifi_ap_record_t **out_records, uint16_t *out_count);
 
 bool wifi_manager_is_connected(void);
 bool wifi_manager_is_ap_mode(void);

@@ -18,6 +18,10 @@ static bool s_connected = false;
 static bool s_ap_mode = false;
 static char s_ip_str[20] = "";
 
+#define MAX_CACHED_APS 16
+static wifi_ap_record_t s_cached_aps[MAX_CACHED_APS];
+static uint16_t s_cached_ap_count = 0;
+
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data)
 {
@@ -120,8 +124,12 @@ esp_err_t wifi_manager_start_ap(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
 
+    // Pre-scan nearby Wi-Fi networks before clients connect (avoids AP channel-hop drops)
+    wifi_manager_refresh_scan_cache();
+
     dns_captive_start();
-    ESP_LOGI(TAG, "SoftAP '%s' started on 192.168.4.1", WIFI_AP_SSID);
+    ESP_LOGI(TAG, "SoftAP '%s' started on 192.168.4.1 (%u networks cached)",
+             WIFI_AP_SSID, s_cached_ap_count);
 
     if (s_cb) {
         s_cb(WIFI_MGR_EVT_AP_STARTED, s_ip_str);
@@ -138,6 +146,8 @@ esp_err_t wifi_manager_scan(wifi_ap_record_t *out_records, uint16_t *inout_count
     wifi_scan_config_t scan_cfg = {
         .show_hidden = false,
         .scan_type = WIFI_SCAN_TYPE_ACTIVE,
+        .scan_time.active.min = 80,
+        .scan_time.active.max = 150,
     };
     esp_err_t err = esp_wifi_scan_start(&scan_cfg, true);
     if (err != ESP_OK) {
@@ -147,6 +157,47 @@ esp_err_t wifi_manager_scan(wifi_ap_record_t *out_records, uint16_t *inout_count
     }
 
     return esp_wifi_scan_get_ap_records(inout_count, out_records);
+}
+
+esp_err_t wifi_manager_refresh_scan_cache(void)
+{
+    wifi_ap_record_t raw[24];
+    uint16_t raw_count = 24;
+    esp_err_t err = wifi_manager_scan(raw, &raw_count);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    // Deduplicate SSIDs (keep strongest RSSI, esp_wifi returns sorted by RSSI desc)
+    uint16_t out_n = 0;
+    for (uint16_t i = 0; i < raw_count && out_n < MAX_CACHED_APS; i++) {
+        if (raw[i].ssid[0] == '\0') {
+            continue;
+        }
+        bool dup = false;
+        for (uint16_t j = 0; j < out_n; j++) {
+            if (strcmp((const char *)s_cached_aps[j].ssid, (const char *)raw[i].ssid) == 0) {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup) {
+            s_cached_aps[out_n++] = raw[i];
+        }
+    }
+    s_cached_ap_count = out_n;
+    ESP_LOGI(TAG, "Cached %u unique Wi-Fi networks", s_cached_ap_count);
+    return ESP_OK;
+}
+
+void wifi_manager_get_cached_scan(const wifi_ap_record_t **out_records, uint16_t *out_count)
+{
+    if (out_records) {
+        *out_records = s_cached_aps;
+    }
+    if (out_count) {
+        *out_count = s_cached_ap_count;
+    }
 }
 
 bool wifi_manager_is_connected(void)

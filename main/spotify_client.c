@@ -6,13 +6,18 @@
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "mbedtls/base64.h"
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+#include "psa/crypto.h"
+#else
 #include "mbedtls/sha256.h"
+#endif
 
 static const char *TAG = "spotify";
 
@@ -124,7 +129,16 @@ esp_err_t spotify_generate_pkce(char *verifier, size_t verifier_len,
     verifier[64] = '\0';
 
     uint8_t sha256[32];
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+    size_t hash_len = 0;
+    if (psa_crypto_init() != PSA_SUCCESS ||
+        psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *)verifier, 64,
+                         sha256, sizeof(sha256), &hash_len) != PSA_SUCCESS) {
+        return ESP_FAIL;
+    }
+#else
     mbedtls_sha256((const unsigned char *)verifier, 64, sha256, 0);
+#endif
 
     size_t b64_len = 0;
     int ret = mbedtls_base64_encode((unsigned char *)challenge, challenge_len, &b64_len, sha256, 32);
