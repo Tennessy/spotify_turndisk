@@ -10,6 +10,7 @@ typedef enum {
     UI_ACTION_NEXT_TRACK,
     UI_ACTION_PREV_TRACK,
     UI_ACTION_CHANGE_SPOTIFY,
+    UI_ACTION_CONFIG_SPOTIFY_URL,
     UI_ACTION_CHANGE_WIFI,
 } ui_action_t;
 
@@ -38,14 +39,30 @@ void ui_show_spotify_qr(const char *auth_url, const char *subtitle);
 void ui_show_player(void);
 
 /**
+ * Open the configuration menu screen (e.g. from a long press on the Play/Pause switch).
+ */
+void ui_open_menu(void);
+
+/**
  * Decode a JPEG album cover into PSRAM and display it on the vinyl disc.
  */
 esp_err_t ui_update_cover_jpeg(const uint8_t *jpg_data, size_t jpg_len);
 
 /**
+ * Atomically update the album cover JPEG, curved track title, and opposite artist name on the same frame.
+ */
+esp_err_t ui_update_cover_and_track(const uint8_t *jpg_data, size_t jpg_len,
+                                    const char *track_name, const char *artist_name);
+
+/**
  * Control vinyl rotation (true = spinning slowly, false = stopped + subtle pause badge).
  */
 void ui_set_playing(bool is_playing);
+
+/**
+ * Show/hide a translucent grey overlay (e.g. after a successful swipe until next API refresh).
+ */
+void ui_set_loading_dim(bool dimmed);
 
 /**
  * Update track/artist info (used when no cover is loaded or on idle state).

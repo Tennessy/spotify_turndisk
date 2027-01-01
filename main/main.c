@@ -8,6 +8,7 @@
 #include "sdkconfig.h"
 
 #include "app_config.h"
+#include "buttons.h"
 #include "display_driver.h"
 #include "spotify_client.h"
 #include "ui_manager.h"
@@ -16,7 +17,10 @@
 
 static const char *TAG = "app_main";
 
-#define JPG_BUF_MAX_BYTES  (256 * 1024)
+#define JPG_BUF_MAX_BYTES         (256 * 1024)
+#define POLL_INTERVAL_PLAYING_MS  5000
+#define POLL_INTERVAL_IDLE_MS     30000
+#define INTERACTION_DELAY_MS      1000
 
 typedef enum {
     APP_STATE_BOOT,
@@ -37,6 +41,7 @@ typedef enum {
     EVT_UI_NEXT,
     EVT_UI_PREV,
     EVT_UI_CHANGE_SPOTIFY,
+    EVT_UI_CONFIG_SPOTIFY_URL,
     EVT_UI_CHANGE_WIFI,
 } app_event_t;
 
@@ -45,6 +50,7 @@ static app_config_t s_cfg;
 static volatile app_state_t s_state = APP_STATE_BOOT;
 static volatile bool s_currently_playing = false;
 static char s_last_image_url[256] = "";
+static char s_last_track_id[64] = "";
 static uint8_t *s_jpg_buf = NULL;
 
 static void post_event(app_event_t evt)
@@ -104,8 +110,37 @@ static void on_ui_action(ui_action_t action)
     case UI_ACTION_CHANGE_SPOTIFY:
         post_event(EVT_UI_CHANGE_SPOTIFY);
         break;
+    case UI_ACTION_CONFIG_SPOTIFY_URL:
+        post_event(EVT_UI_CONFIG_SPOTIFY_URL);
+        break;
     case UI_ACTION_CHANGE_WIFI:
         post_event(EVT_UI_CHANGE_WIFI);
+        break;
+    }
+}
+
+static void on_button_event(btn_event_t evt)
+{
+    switch (evt) {
+    case BTN_EVT_PREV:
+        if (s_state == APP_STATE_PLAYING) {
+            ui_set_loading_dim(true);
+            post_event(EVT_UI_PREV);
+        }
+        break;
+    case BTN_EVT_PLAY_PAUSE:
+        if (s_state == APP_STATE_PLAYING) {
+            post_event(EVT_UI_PLAY_PAUSE);
+        }
+        break;
+    case BTN_EVT_NEXT:
+        if (s_state == APP_STATE_PLAYING) {
+            ui_set_loading_dim(true);
+            post_event(EVT_UI_NEXT);
+        }
+        break;
+    case BTN_EVT_MENU:
+        ui_open_menu();
         break;
     }
 }
@@ -171,40 +206,95 @@ static void enter_playing(void)
 // Spotify Polling Helper
 // ============================================================================
 
-static void poll_spotify_once(void)
+static esp_err_t poll_spotify_once(spotify_playback_t *out_pb, bool clear_dim)
 {
     if (s_state != APP_STATE_PLAYING || !wifi_manager_is_connected()) {
-        return;
+        return ESP_ERR_INVALID_STATE;
     }
 
     spotify_playback_t pb;
     esp_err_t err = spotify_get_playback(&pb);
     if (err == SPOTIFY_ERR_AUTH_REQUIRED) {
         ESP_LOGW(TAG, "Spotify token invalid/expired -> showing QR code");
+        ui_set_loading_dim(false);
         app_config_clear_spotify_token();
         spotify_client_clear_tokens();
         app_config_load(&s_cfg);
         enter_spotify_auth("Session expirée - Scannez");
-        return;
+        return err;
     }
     if (err != ESP_OK) {
-        return;
+        return err;
     }
 
-    s_currently_playing = pb.is_playing;
-    ui_set_track_info(pb.track_name, pb.artist_name, pb.has_track);
+    s_currently_playing = pb.has_track && pb.is_playing;
+    if (pb.has_track) {
+        strlcpy(s_last_track_id, pb.track_id, sizeof(s_last_track_id));
+    } else {
+        s_last_track_id[0] = '\0';
+    }
 
-    if (pb.has_track && pb.image_url[0] != '\0' && strcmp(pb.image_url, s_last_image_url) != 0) {
+    if (!pb.has_track) {
+        s_last_image_url[0] = '\0';
+        ui_set_track_info("", "", false);
+    } else if (pb.image_url[0] != '\0' && strcmp(pb.image_url, s_last_image_url) != 0) {
+        // Download new cover FIRST, then swap cover + curved title atomically on the same frame
         ESP_LOGI(TAG, "New track: %s - %s", pb.artist_name, pb.track_name);
         size_t jpg_len = 0;
         if (s_jpg_buf && spotify_download_image(pb.image_url, s_jpg_buf, JPG_BUF_MAX_BYTES, &jpg_len) == ESP_OK) {
-            if (ui_update_cover_jpeg(s_jpg_buf, jpg_len) == ESP_OK) {
+            if (ui_update_cover_and_track(s_jpg_buf, jpg_len, pb.track_name, pb.artist_name) == ESP_OK) {
                 strlcpy(s_last_image_url, pb.image_url, sizeof(s_last_image_url));
             }
+        } else {
+            ui_set_track_info(pb.track_name, pb.artist_name, true);
         }
+    } else {
+        // Same cover image (e.g. another track from the same album) -> update title immediately
+        ui_set_track_info(pb.track_name, pb.artist_name, true);
     }
 
-    ui_set_playing(pb.has_track && pb.is_playing);
+    ui_set_playing(s_currently_playing);
+    if (clear_dim) {
+        ui_set_loading_dim(false);
+    }
+
+    if (out_pb) {
+        *out_pb = pb;
+    }
+    return ESP_OK;
+}
+
+static void refresh_after_interaction(bool check_play_state, bool expected_play,
+                                      const char *prev_track_id)
+{
+    for (int attempt = 0; attempt < 2; attempt++) {
+        vTaskDelay(pdMS_TO_TICKS(INTERACTION_DELAY_MS));
+        if (s_state != APP_STATE_PLAYING) {
+            return;
+        }
+
+        spotify_playback_t pb = { 0 };
+        bool is_last = (attempt == 1);
+        esp_err_t err = poll_spotify_once(&pb, is_last);
+        if (err == SPOTIFY_ERR_AUTH_REQUIRED) {
+            return;
+        }
+        if (err == ESP_OK) {
+            bool state_ok = true;
+            if (check_play_state) {
+                state_ok = (pb.is_playing == expected_play);
+            } else if (prev_track_id && prev_track_id[0] != '\0') {
+                state_ok = (pb.has_track && strcmp(pb.track_id, prev_track_id) != 0);
+            }
+            if (state_ok || is_last) {
+                ui_set_loading_dim(false);
+                return;
+            }
+            ESP_LOGI(TAG, "Expected state not reached yet, retrying refresh in 1s...");
+        } else if (is_last) {
+            ui_set_loading_dim(false);
+        }
+    }
 }
 
 // ============================================================================
@@ -214,7 +304,6 @@ static void poll_spotify_once(void)
 static void app_controller_task(void *arg)
 {
     (void)arg;
-    const TickType_t poll_ticks = pdMS_TO_TICKS(CONFIG_SPOTIFY_POLL_INTERVAL_MS);
     TickType_t last_poll = 0;
 
     while (true) {
@@ -234,7 +323,7 @@ static void app_controller_task(void *arg)
 
                 if (app_config_has_spotify_app(&s_cfg) && app_config_has_spotify_token(&s_cfg)) {
                     enter_playing();
-                    poll_spotify_once();
+                    poll_spotify_once(NULL, true);
                     last_poll = xTaskGetTickCount();
                 } else {
                     enter_spotify_auth("Scannez pour lier Spotify");
@@ -263,7 +352,7 @@ static void app_controller_task(void *arg)
                 app_config_load(&s_cfg);
                 spotify_client_update_config(&s_cfg);
                 enter_playing();
-                poll_spotify_once();
+                poll_spotify_once(NULL, true);
                 last_poll = xTaskGetTickCount();
                 break;
 
@@ -286,9 +375,8 @@ static void app_controller_task(void *arg)
                         app_config_clear_spotify_token();
                         spotify_client_clear_tokens();
                         enter_spotify_auth("Session expirée - Scannez");
-                    } else {
-                        vTaskDelay(pdMS_TO_TICKS(350));
-                        poll_spotify_once();
+                    } else if (err == ESP_OK) {
+                        refresh_after_interaction(true, target_play, NULL);
                         last_poll = xTaskGetTickCount();
                     }
                 }
@@ -296,34 +384,47 @@ static void app_controller_task(void *arg)
 
             case EVT_UI_NEXT:
                 if (s_state == APP_STATE_PLAYING) {
-                    if (spotify_next_track() == SPOTIFY_ERR_AUTH_REQUIRED) {
+                    char prev_id[64];
+                    strlcpy(prev_id, s_last_track_id, sizeof(prev_id));
+
+                    esp_err_t err = spotify_next_track();
+                    if (err == SPOTIFY_ERR_AUTH_REQUIRED) {
+                        ui_set_loading_dim(false);
                         app_config_clear_spotify_token();
                         spotify_client_clear_tokens();
                         enter_spotify_auth("Session expirée - Scannez");
-                    } else {
-                        vTaskDelay(pdMS_TO_TICKS(450));
-                        poll_spotify_once();
+                    } else if (err == ESP_OK) {
+                        refresh_after_interaction(false, false, prev_id);
                         last_poll = xTaskGetTickCount();
+                    } else {
+                        ui_set_loading_dim(false);
                     }
                 }
                 break;
 
             case EVT_UI_PREV:
                 if (s_state == APP_STATE_PLAYING) {
-                    if (spotify_prev_track() == SPOTIFY_ERR_AUTH_REQUIRED) {
+                    char prev_id[64];
+                    strlcpy(prev_id, s_last_track_id, sizeof(prev_id));
+
+                    esp_err_t err = spotify_prev_track();
+                    if (err == SPOTIFY_ERR_AUTH_REQUIRED) {
+                        ui_set_loading_dim(false);
                         app_config_clear_spotify_token();
                         spotify_client_clear_tokens();
                         enter_spotify_auth("Session expirée - Scannez");
-                    } else {
-                        vTaskDelay(pdMS_TO_TICKS(450));
-                        poll_spotify_once();
+                    } else if (err == ESP_OK) {
+                        refresh_after_interaction(false, false, prev_id);
                         last_poll = xTaskGetTickCount();
+                    } else {
+                        ui_set_loading_dim(false);
                     }
                 }
                 break;
 
             case EVT_UI_CHANGE_SPOTIFY:
                 ESP_LOGI(TAG, "User requested Spotify account change");
+                ui_set_loading_dim(false);
                 app_config_clear_spotify_token();
                 spotify_client_clear_tokens();
                 app_config_load(&s_cfg);
@@ -334,17 +435,38 @@ static void app_controller_task(void *arg)
                 }
                 break;
 
+            case EVT_UI_CONFIG_SPOTIFY_URL:
+                ESP_LOGI(TAG, "User requested Spotify URL / Client ID config");
+                ui_set_loading_dim(false);
+                if (wifi_manager_is_connected()) {
+                    char ip[20];
+                    char cfg_url[64];
+                    char sub[96];
+                    wifi_manager_get_ip(ip, sizeof(ip));
+                    snprintf(cfg_url, sizeof(cfg_url), "http://%s/", ip);
+                    snprintf(sub, sizeof(sub), "Modifier URL / Client ID\n%s", cfg_url);
+                    s_state = APP_STATE_SPOTIFY_AUTH;
+                    ui_show_spotify_qr(cfg_url, sub);
+                } else {
+                    enter_wifi_setup();
+                }
+                break;
+
             case EVT_UI_CHANGE_WIFI:
                 ESP_LOGI(TAG, "User requested Wi-Fi reconfiguration");
+                ui_set_loading_dim(false);
                 enter_wifi_setup();
                 break;
             }
         }
 
         if (s_state == APP_STATE_PLAYING) {
+            TickType_t poll_interval = s_currently_playing
+                                       ? pdMS_TO_TICKS(POLL_INTERVAL_PLAYING_MS)
+                                       : pdMS_TO_TICKS(POLL_INTERVAL_IDLE_MS);
             TickType_t now = xTaskGetTickCount();
-            if ((now - last_poll) >= poll_ticks) {
-                poll_spotify_once();
+            if ((now - last_poll) >= poll_interval) {
+                poll_spotify_once(NULL, true);
                 last_poll = xTaskGetTickCount();
             }
         }
@@ -370,11 +492,14 @@ void app_main(void)
     ESP_ERROR_CHECK(ui_manager_init(on_ui_action));
     ui_show_status("Spotify Tourne-Disque", "Initialisation...");
 
+    // Initialize optional mechanical switches (PREV/PLAY/NEXT wired to GND)
+    buttons_init(on_button_event);
+
     spotify_client_init(&s_cfg);
     ESP_ERROR_CHECK(wifi_manager_init(on_wifi_event));
 
-    // Start controller task (needs generous stack for HTTPS/TLS + cJSON + JPEG)
-    xTaskCreatePinnedToCore(app_controller_task, "app_ctrl", 12288, NULL, 5, NULL, 0);
+    // Start controller task on Core 1 so HTTPS/TLS Spotify polling never stalls LVGL on Core 0
+    xTaskCreatePinnedToCore(app_controller_task, "app_ctrl", 12288, NULL, 5, NULL, 1);
 
     // Boot decision: STA if Wi-Fi configured, otherwise SoftAP captive portal
     if (app_config_has_wifi(&s_cfg)) {

@@ -8,6 +8,7 @@ idf_component_register(
         "spotify_client.c"
         "display_driver.c"
         "ui_manager.c"
+        "buttons.c"
     INCLUDE_DIRS
         "."
     REQUIRES

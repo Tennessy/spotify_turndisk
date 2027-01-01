@@ -30,6 +30,12 @@ menu "Spotify Tourne-Disque Configuration"
             int "LCD Vertical Resolution"
             default 466
 
+        config BOARD_LCD_X_GAP
+            int "LCD Horizontal Offset (x_gap)"
+            default 6
+            help
+                Column offset for round 466x466 CO5300/SH8601 AMOLED panels (typically 6 on Waveshare 1.43").
+
         config BOARD_LCD_QSPI_SCLK
             int "LCD QSPI SCLK GPIO"
             default 10
@@ -77,6 +83,23 @@ menu "Spotify Tourne-Disque Configuration"
         config BOARD_TOUCH_INT
             int "Touch INT GPIO (-1 if unused)"
             default -1
+    endmenu
+
+    menu "Mechanical Buttons (Optional, wired between GPIO and GND)"
+        config BOARD_BTN_PREV_GPIO
+            int "Previous Track Button GPIO (-1 to disable)"
+            default 1
+            range -1 48
+
+        config BOARD_BTN_PLAY_GPIO
+            int "Play/Pause Button GPIO (-1 to disable, long press = Menu)"
+            default 2
+            range -1 48
+
+        config BOARD_BTN_NEXT_GPIO
+            int "Next Track Button GPIO (-1 to disable)"
+            default 5
+            range -1 48
     endmenu
 
 endmenu

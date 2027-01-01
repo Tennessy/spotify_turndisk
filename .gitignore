@@ -7,3 +7,5 @@ dependencies.lock
 *.bin
 *.elf
 *.map
+simulator/build/
+simulator/third_party/

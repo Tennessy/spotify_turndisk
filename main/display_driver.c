@@ -66,8 +66,9 @@ esp_err_t display_driver_init(lv_display_t **out_disp, lv_indev_t **out_touch)
         CONFIG_BOARD_LCD_H_RES * 40 * sizeof(uint16_t));
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO));
 
-    const esp_lcd_panel_io_spi_config_t io_cfg = SH8601_PANEL_IO_QSPI_CONFIG(
+    esp_lcd_panel_io_spi_config_t io_cfg = SH8601_PANEL_IO_QSPI_CONFIG(
         CONFIG_BOARD_LCD_CS, NULL, NULL);
+    io_cfg.pclk_hz = 80 * 1000 * 1000;
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)SPI2_HOST, &io_cfg, &s_lcd_io));
 
     sh8601_vendor_config_t vendor_cfg = {
@@ -87,6 +88,7 @@ esp_err_t display_driver_init(lv_display_t **out_disp, lv_indev_t **out_touch)
     ESP_ERROR_CHECK(esp_lcd_new_panel_sh8601(s_lcd_io, &panel_cfg, &s_lcd_panel));
     ESP_ERROR_CHECK(esp_lcd_panel_reset(s_lcd_panel));
     ESP_ERROR_CHECK(esp_lcd_panel_init(s_lcd_panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_set_gap(s_lcd_panel, CONFIG_BOARD_LCD_X_GAP, 0));
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_lcd_panel, true));
 
     // 3. Initialize I2C bus & FT3168 (FT5x06-compatible) touch controller

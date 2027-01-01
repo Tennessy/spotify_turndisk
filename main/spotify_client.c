@@ -5,6 +5,7 @@
 #include <string.h>
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
@@ -348,7 +349,7 @@ esp_err_t spotify_get_playback(spotify_playback_t *out)
     }
 
     const size_t resp_cap = 16384;
-    uint8_t *resp_buf = malloc(resp_cap);
+    uint8_t *resp_buf = heap_caps_malloc(resp_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!resp_buf) {
         xSemaphoreGiveRecursive(s_mutex);
         return ESP_ERR_NO_MEM;
