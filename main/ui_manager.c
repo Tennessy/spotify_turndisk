@@ -64,6 +64,7 @@ static lv_display_t *s_disp = NULL;
 
 // Menu screen widgets
 static lv_obj_t *s_lbl_menu_net = NULL;
+static lv_obj_t *s_lbl_btn_rotate = NULL;
 
 // Pre-baked 466x466 vinyl buffers in PSRAM:
 //   s_cover_base_rgb565: scaled cover + symmetric rings/hole (no text)
@@ -585,6 +586,14 @@ static void menu_btn_wifi_cb(lv_event_t *e)
     }
 }
 
+static void menu_btn_rotate_cb(lv_event_t *e)
+{
+    (void)e;
+    if (s_action_cb) {
+        s_action_cb(UI_ACTION_ROTATE_DISPLAY);
+    }
+}
+
 static void qr_btn_menu_cb(lv_event_t *e)
 {
     (void)e;
@@ -618,7 +627,7 @@ static lv_obj_t *create_menu_button(lv_obj_t *parent, const char *text, uint32_t
                                     lv_event_cb_t cb)
 {
     lv_obj_t *btn = lv_button_create(parent);
-    lv_obj_set_size(btn, 286, 48);
+    lv_obj_set_size(btn, 278, 42);
     lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(btn, lv_color_hex(bg_hex), 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
@@ -783,18 +792,20 @@ static void build_screens(void)
     lv_obj_align(menu_title, LV_ALIGN_TOP_MID, 0, 52);
 
     lv_obj_t *col = lv_obj_create(s_scr_menu);
-    lv_obj_set_size(col, 320, 250);
+    lv_obj_set_size(col, 320, 260);
     lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(col, 0, 0);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(col, 12, 0);
+    lv_obj_set_style_pad_row(col, 9, 0);
     lv_obj_clear_flag(col, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_center(col);
 
     create_menu_button(col, "Changer compte Spotify", 0x1DB954, menu_btn_spotify_cb);
     create_menu_button(col, "Modifier URL Spotify", 0x2E2E2E, menu_btn_spotify_url_cb);
     create_menu_button(col, "Changer de Wi-Fi", 0x2E2E2E, menu_btn_wifi_cb);
+    lv_obj_t *btn_rot = create_menu_button(col, "Tourner 90° (270°)", 0x2E2E2E, menu_btn_rotate_cb);
+    s_lbl_btn_rotate = lv_obj_get_child(btn_rot, 0);
     create_menu_button(col, "Retour", 0x1A1A1A, menu_btn_back_cb);
 
     s_lbl_menu_net = lv_label_create(s_scr_menu);
@@ -1093,4 +1104,30 @@ void ui_set_network_info(const char *ssid, const char *ip_str)
 {
     strlcpy(s_net_ssid, ssid ? ssid : "", sizeof(s_net_ssid));
     strlcpy(s_net_ip, ip_str ? ip_str : "", sizeof(s_net_ip));
+}
+
+void ui_set_rotation_deg(uint16_t deg)
+{
+    lv_display_rotation_t rot = LV_DISPLAY_ROTATION_0;
+    if (deg == 90) {
+        rot = LV_DISPLAY_ROTATION_90;
+    } else if (deg == 180) {
+        rot = LV_DISPLAY_ROTATION_180;
+    } else if (deg == 270) {
+        rot = LV_DISPLAY_ROTATION_270;
+    } else {
+        deg = 0;
+    }
+
+    if (lvgl_port_lock(0)) {
+        if (s_disp) {
+            lv_display_set_rotation(s_disp, rot);
+        }
+        if (s_lbl_btn_rotate) {
+            char buf[32];
+            snprintf(buf, sizeof(buf), "Tourner 90° (%u°)", deg);
+            lv_label_set_text(s_lbl_btn_rotate, buf);
+        }
+        lvgl_port_unlock();
+    }
 }

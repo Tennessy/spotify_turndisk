@@ -43,6 +43,7 @@ typedef enum {
     EVT_UI_CHANGE_SPOTIFY,
     EVT_UI_CONFIG_SPOTIFY_URL,
     EVT_UI_CHANGE_WIFI,
+    EVT_UI_ROTATE_DISPLAY,
 } app_event_t;
 
 static QueueHandle_t s_evt_queue = NULL;
@@ -115,6 +116,9 @@ static void on_ui_action(ui_action_t action)
         break;
     case UI_ACTION_CHANGE_WIFI:
         post_event(EVT_UI_CHANGE_WIFI);
+        break;
+    case UI_ACTION_ROTATE_DISPLAY:
+        post_event(EVT_UI_ROTATE_DISPLAY);
         break;
     }
 }
@@ -457,6 +461,13 @@ static void app_controller_task(void *arg)
                 ui_set_loading_dim(false);
                 enter_wifi_setup();
                 break;
+
+            case EVT_UI_ROTATE_DISPLAY:
+                s_cfg.display_rot_deg = (uint16_t)((s_cfg.display_rot_deg + 90) % 360);
+                ESP_LOGI(TAG, "User rotated display to %u deg", s_cfg.display_rot_deg);
+                app_config_save_display_rot(s_cfg.display_rot_deg);
+                ui_set_rotation_deg(s_cfg.display_rot_deg);
+                break;
             }
         }
 
@@ -490,6 +501,7 @@ void app_main(void)
     // Initialize AMOLED display, touch & LVGL UI
     ESP_ERROR_CHECK(display_driver_init(NULL, NULL));
     ESP_ERROR_CHECK(ui_manager_init(on_ui_action));
+    ui_set_rotation_deg(s_cfg.display_rot_deg);
     ui_show_status("Spotify Tourne-Disque", "Initialisation...");
 
     // Initialize optional mechanical switches (PREV/PLAY/NEXT wired to GND)

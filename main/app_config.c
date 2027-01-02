@@ -35,6 +35,7 @@ esp_err_t app_config_load(app_config_t *cfg)
         return ESP_ERR_INVALID_ARG;
     }
     memset(cfg, 0, sizeof(*cfg));
+    cfg->display_rot_deg = 270; // Default orientation (USB port at bottom on Waveshare 1.43")
 
     nvs_handle_t h;
     esp_err_t err = nvs_open(NVS_NS, NVS_READONLY, &h);
@@ -44,6 +45,11 @@ esp_err_t app_config_load(app_config_t *cfg)
         read_nvs_str(h, "sp_cid", cfg->spotify_client_id, sizeof(cfg->spotify_client_id));
         read_nvs_str(h, "sp_uri", cfg->spotify_redirect_uri, sizeof(cfg->spotify_redirect_uri));
         read_nvs_str(h, "sp_rtok", cfg->spotify_refresh_token, sizeof(cfg->spotify_refresh_token));
+        uint16_t rot = 270;
+        if (nvs_get_u16(h, "disp_rot", &rot) == ESP_OK &&
+            (rot == 0 || rot == 90 || rot == 180 || rot == 270)) {
+            cfg->display_rot_deg = rot;
+        }
         nvs_close(h);
     } else if (err != ESP_ERR_NVS_NOT_FOUND) {
         ESP_LOGE(TAG, "Failed to open NVS: %s", esp_err_to_name(err));
@@ -127,6 +133,22 @@ esp_err_t app_config_clear_spotify_token(void)
     err = nvs_commit(h);
     nvs_close(h);
     ESP_LOGI(TAG, "Cleared Spotify refresh token from NVS");
+    return err;
+}
+
+esp_err_t app_config_save_display_rot(uint16_t deg)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_u16(h, "disp_rot", deg);
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    ESP_LOGI(TAG, "Saved display rotation: %u deg", deg);
     return err;
 }
 

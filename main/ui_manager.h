@@ -12,6 +12,7 @@ typedef enum {
     UI_ACTION_CHANGE_SPOTIFY,
     UI_ACTION_CONFIG_SPOTIFY_URL,
     UI_ACTION_CHANGE_WIFI,
+    UI_ACTION_ROTATE_DISPLAY,
 } ui_action_t;
 
 typedef void (*ui_action_cb_t)(ui_action_t action);
@@ -73,3 +74,8 @@ void ui_set_track_info(const char *track_name, const char *artist_name, bool has
  * Update connection info shown in the configuration menu.
  */
 void ui_set_network_info(const char *ssid, const char *ip_str);
+
+/**
+ * Set display rotation (0, 90, 180, or 270 degrees) and update the menu button label.
+ */
+void ui_set_rotation_deg(uint16_t deg);

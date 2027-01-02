@@ -154,6 +154,7 @@ esp_err_t display_driver_init(lv_display_t **out_disp, lv_indev_t **out_touch)
         .flags = {
             .buff_dma = true,
             .swap_bytes = true,
+            .sw_rotate = true,
         },
     };
     lv_display_t *disp = lvgl_port_add_disp(&disp_cfg);
@@ -163,6 +164,7 @@ esp_err_t display_driver_init(lv_display_t **out_disp, lv_indev_t **out_touch)
 
     if (lvgl_port_lock(0)) {
         lv_display_add_event_cb(disp, lvgl_rounder_event_cb, LV_EVENT_INVALIDATE_AREA, NULL);
+        lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_270);
         lvgl_port_unlock();
     }
 
